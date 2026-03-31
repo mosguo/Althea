@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  enqueueJob,
   fetchJobRelations,
   fetchQueueDashboard,
   updateQueueSettings,
@@ -64,6 +65,26 @@ export function useQueue() {
       rateLimitPerMinute: number;
     }) {
       await updateQueueSettings(input);
+      await refresh();
+    },
+    async enqueueTodo(input: {
+      title: string;
+      priority: string;
+      sourceMessageId?: string | null;
+      connectorAccountId?: string | null;
+    }) {
+      await enqueueJob({
+        connector_account_id: input.connectorAccountId ?? null,
+        job_type: "notification_dispatch",
+        queue_name: "default",
+        payload: {
+          title: input.title,
+          priority: input.priority,
+          source_message_id: input.sourceMessageId ?? null,
+          source: "gmail_unread_tasks",
+        },
+        priority: input.priority === "high" ? 90 : input.priority === "medium" ? 70 : 50,
+      });
       await refresh();
     },
     refresh,

@@ -48,6 +48,16 @@ export type JobRelations = {
   notification_title: string | null;
 };
 
+export type EnqueueJobRequest = {
+  organization_id?: string | null;
+  user_id?: string | null;
+  connector_account_id?: string | null;
+  job_type: string;
+  queue_name: string;
+  payload: Record<string, unknown>;
+  priority: number;
+};
+
 function authHeaders() {
   const token = getStoredSessionToken();
   return token ? { "x-session-token": token } : undefined;
@@ -134,6 +144,10 @@ const demoRelations: Record<string, JobRelations> = {
 };
 
 export async function fetchQueueDashboard(queueName = "default"): Promise<QueueDashboard> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return demoDashboard;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/queue/dashboard/${queueName}`, {
       headers: authHeaders(),
@@ -149,6 +163,10 @@ export async function fetchQueueDashboard(queueName = "default"): Promise<QueueD
 }
 
 export async function fetchJobRelations(jobId: string): Promise<JobRelations | null> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return demoRelations[jobId] ?? null;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/queue/jobs/${jobId}`, {
       headers: authHeaders(),
@@ -185,6 +203,58 @@ export async function updateQueueSettings(input: {
 
   if (!response.ok) {
     throw new Error(`update queue settings failed: ${response.status}`);
+  }
+
+  return response.json();
+}
+
+export async function enqueueJob(input: EnqueueJobRequest) {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    const now = new Date().toISOString();
+    const jobId = `job-demo-${demoDashboard.recent_jobs.length + 1}`;
+    const job = {
+      id: jobId,
+      job_type: input.job_type,
+      status: "queued",
+      queue_name: input.queue_name,
+      attempts: 0,
+      priority: input.priority,
+      queued_at: now,
+      finished_at: null,
+    };
+
+    demoDashboard.recent_jobs = [job, ...demoDashboard.recent_jobs].slice(0, 10);
+    demoDashboard.cards.queue_depth += 1;
+    demoRelations[jobId] = {
+      job_id: jobId,
+      job_type: input.job_type,
+      status: "queued",
+      queue_name: input.queue_name,
+      connector_account_id: (input.connector_account_id as string | null | undefined) ?? null,
+      connector_label: "Todo capture",
+      task_snapshot_id: "task-snapshot-demo-1",
+      task_snapshot_date: "2026-03-31",
+      briefing_snapshot_id: "briefing-snapshot-demo-1",
+      briefing_snapshot_date: "2026-03-31",
+      notification_message_id: null,
+      notification_title: typeof input.payload.title === "string" ? input.payload.title : "Todo queued",
+    };
+
+    return job;
+  }
+
+  const response = await fetch(`${API_BASE}/queue/jobs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(authHeaders() ?? {}),
+    },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+
+  if (!response.ok) {
+    throw new Error(`enqueue job failed: ${response.status}`);
   }
 
   return response.json();

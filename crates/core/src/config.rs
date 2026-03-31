@@ -29,7 +29,7 @@ fn default_demo_mode() -> bool {
 }
 
 fn default_frontend_url() -> String {
-    "http://127.0.0.1:4174/web".to_owned()
+    "http://127.0.0.1:4174".to_owned()
 }
 
 fn default_session_cookie_name() -> String {
@@ -93,6 +93,8 @@ pub struct RuntimeConfig {
     pub microsoft_client_id: Option<String>,
     pub microsoft_client_secret: Option<String>,
     pub microsoft_redirect_uri: Option<String>,
+    pub openai_api_key: Option<String>,
+    pub openai_model: Option<String>,
 }
 
 impl RuntimeConfig {
@@ -119,6 +121,8 @@ impl RuntimeConfig {
             microsoft_client_id: None,
             microsoft_client_secret: None,
             microsoft_redirect_uri: None,
+            openai_api_key: None,
+            openai_model: None,
         })
     }
 }

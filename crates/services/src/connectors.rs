@@ -2,7 +2,8 @@ use althea_core::{
     config::RuntimeConfig,
     error::{AppError, AppResult},
     model::{
-        AuditLog, BriefingSnapshot, ConnectorSyncState, Job, NotificationMessage, TaskSnapshot,
+        AuditLog, BriefingSnapshot, ConnectorAccount, ConnectorSyncState, ConnectorTokenRef, Job,
+        NotificationMessage, TaskSnapshot,
     },
 };
 use althea_db::repositories::connectors::{ConnectorAccountWithSyncState, ConnectorRepository};
@@ -11,6 +12,7 @@ use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::Sha256;
 use sqlx::PgPool;
 use url::Url;
@@ -197,6 +199,8 @@ impl ConnectorService {
 
     pub async fn sync_account(
         &self,
+        config: &RuntimeConfig,
+        http_client: &Client,
         account_id: Uuid,
         user_id: Uuid,
     ) -> AppResult<ConnectorSyncResult> {
@@ -216,7 +220,9 @@ impl ConnectorService {
 
         self.repo.mark_sync_started(account.id).await?;
 
-        let sync_payload = build_sync_payload(&account.provider, &account.label);
+        let sync_payload = self
+            .build_sync_payload(config, http_client, &account, &token_ref)
+            .await?;
         let snapshot_date = Utc::now().date_naive();
         let task_snapshot = self
             .repo
@@ -256,10 +262,7 @@ impl ConnectorService {
                 task_snapshot.id,
                 briefing_snapshot.id,
                 &format!("{} sync complete", account.provider.to_uppercase()),
-                &format!(
-                    "{} generated fresh task and briefing snapshots for {}.",
-                    account.provider, account.label
-                ),
+                &sync_payload.notification_body,
                 "briefing",
             )
             .await?;
@@ -278,6 +281,8 @@ impl ConnectorService {
                     "provider": account.provider,
                     "label": account.label,
                     "snapshot_date": snapshot_date,
+                    "source": sync_payload.source,
+                    "unread_count": sync_payload.unread_count,
                 }),
             )
             .await?;
@@ -296,6 +301,8 @@ impl ConnectorService {
                     "briefing_snapshot_id": briefing_snapshot.id,
                     "notification_message_id": notification.id,
                     "job_id": job.id,
+                    "source": sync_payload.source,
+                    "unread_count": sync_payload.unread_count,
                 }),
             )
             .await?;
@@ -563,6 +570,120 @@ impl ConnectorService {
             }),
         })
     }
+
+    async fn build_sync_payload(
+        &self,
+        config: &RuntimeConfig,
+        http_client: &Client,
+        account: &ConnectorAccount,
+        token_ref: &ConnectorTokenRef,
+    ) -> AppResult<GeneratedSyncPayload> {
+        match account.provider.as_str() {
+            "gmail" => {
+                self.build_gmail_sync_payload(config, http_client, account, token_ref)
+                    .await
+            }
+            _ => Ok(build_demo_sync_payload(&account.provider, &account.label)),
+        }
+    }
+
+    async fn build_gmail_sync_payload(
+        &self,
+        config: &RuntimeConfig,
+        http_client: &Client,
+        account: &ConnectorAccount,
+        token_ref: &ConnectorTokenRef,
+    ) -> AppResult<GeneratedSyncPayload> {
+        let access_token = self
+            .ensure_google_access_token(config, http_client, account.id, token_ref)
+            .await?;
+        let unread_messages = fetch_gmail_unread_messages(http_client, &access_token, 10).await?;
+        let analysis = analyze_gmail_messages(config, http_client, &account.label, &unread_messages)
+            .await
+            .unwrap_or_else(|_| heuristic_todo_summary(&account.label, &unread_messages));
+
+        Ok(GeneratedSyncPayload {
+            source: "gmail_unread_live".to_owned(),
+            unread_count: unread_messages.len(),
+            notification_body: analysis.summary.clone(),
+            task_payload: json!({
+                "provider": account.provider,
+                "label": account.label,
+                "source": "gmail_unread_live",
+                "unread_count": unread_messages.len(),
+                "tasks": analysis.tasks,
+                "messages": unread_messages,
+            }),
+            briefing_payload: json!({
+                "provider": account.provider,
+                "label": account.label,
+                "source": "gmail_unread_live",
+                "unread_count": unread_messages.len(),
+                "briefing": analysis.summary,
+                "messages": unread_messages,
+                "today_todos": analysis.tasks,
+            }),
+        })
+    }
+
+    async fn ensure_google_access_token(
+        &self,
+        config: &RuntimeConfig,
+        http_client: &Client,
+        connector_account_id: Uuid,
+        token_ref: &ConnectorTokenRef,
+    ) -> AppResult<String> {
+        let is_expired = token_ref
+            .token_expires_at
+            .map(|value| value <= Utc::now() + Duration::minutes(2))
+            .unwrap_or(false);
+
+        if let Some(access_token) = token_ref.access_token_ref.clone().filter(|_| !is_expired) {
+            return Ok(access_token);
+        }
+
+        let refresh_token = token_ref
+            .refresh_token_ref
+            .as_deref()
+            .ok_or(AppError::Validation("gmail refresh token is not available"))?;
+        let client_id = config
+            .google_client_id
+            .as_deref()
+            .ok_or(AppError::Validation("google connector is not configured"))?;
+        let client_secret = config
+            .google_client_secret
+            .as_deref()
+            .ok_or(AppError::Validation("google connector is not configured"))?;
+
+        let token = http_client
+            .post("https://oauth2.googleapis.com/token")
+            .form(&[
+                ("client_id", client_id),
+                ("client_secret", client_secret),
+                ("refresh_token", refresh_token),
+                ("grant_type", "refresh_token"),
+            ])
+            .send()
+            .await
+            .map_err(|err| AppError::Infrastructure(err.to_string()))?
+            .error_for_status()
+            .map_err(|err| AppError::Infrastructure(err.to_string()))?
+            .json::<GoogleRefreshTokenResponse>()
+            .await
+            .map_err(|err| AppError::Infrastructure(err.to_string()))?;
+
+        self.repo
+            .upsert_token_ref(
+                connector_account_id,
+                Some(&token.access_token),
+                Some(refresh_token),
+                token.expires_in.map(|seconds| Utc::now() + Duration::seconds(seconds)),
+                &token_ref.scopes,
+            )
+            .await?;
+
+        Ok(token.access_token)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -758,6 +879,12 @@ struct GoogleTokenResponse {
 }
 
 #[derive(Debug, Deserialize)]
+struct GoogleRefreshTokenResponse {
+    access_token: String,
+    expires_in: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
 struct GoogleConnectorProfile {
     sub: String,
     email: String,
@@ -788,11 +915,88 @@ struct AuthorizedConnectorProfile {
 }
 
 struct GeneratedSyncPayload {
+    source: String,
+    unread_count: usize,
+    notification_body: String,
     task_payload: serde_json::Value,
     briefing_payload: serde_json::Value,
 }
 
-fn build_sync_payload(provider: &str, label: &str) -> GeneratedSyncPayload {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GmailMessageSummary {
+    id: String,
+    thread_id: String,
+    subject: String,
+    from: String,
+    snippet: String,
+    received_at: Option<String>,
+    unread: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct GmailMessageListResponse {
+    messages: Option<Vec<GmailMessageListItem>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GmailMessageListItem {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GmailMessageDetailResponse {
+    id: String,
+    thread_id: String,
+    label_ids: Option<Vec<String>>,
+    snippet: Option<String>,
+    payload: Option<GmailPayload>,
+}
+
+impl GmailMessageDetailResponse {
+    fn header(&self, name: &str) -> Option<String> {
+        self.payload
+            .as_ref()?
+            .headers
+            .as_ref()?
+            .iter()
+            .find(|header| header.name.eq_ignore_ascii_case(name))
+            .map(|header| header.value.clone())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct GmailPayload {
+    headers: Option<Vec<GmailHeader>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GmailHeader {
+    name: String,
+    value: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenAiChatCompletionResponse {
+    choices: Vec<OpenAiChatChoice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenAiChatChoice {
+    message: OpenAiChatMessage,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenAiChatMessage {
+    content: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct TodoAnalysis {
+    summary: String,
+    tasks: Vec<serde_json::Value>,
+}
+
+fn build_demo_sync_payload(provider: &str, label: &str) -> GeneratedSyncPayload {
     let tasks = match provider {
         "gmail" => vec![
             serde_json::json!({ "title": format!("Review unread messages from {}", label), "priority": "high" }),
@@ -822,16 +1026,198 @@ fn build_sync_payload(provider: &str, label: &str) -> GeneratedSyncPayload {
     };
 
     GeneratedSyncPayload {
+        source: "demo_generated".to_owned(),
+        unread_count: tasks.len(),
+        notification_body: briefing.clone(),
         task_payload: serde_json::json!({
             "provider": provider,
             "label": label,
+            "source": "demo_generated",
             "tasks": tasks,
         }),
         briefing_payload: serde_json::json!({
             "provider": provider,
             "label": label,
+            "source": "demo_generated",
             "briefing": briefing,
         }),
+    }
+}
+
+async fn fetch_gmail_unread_messages(
+    http_client: &Client,
+    access_token: &str,
+    max_results: usize,
+) -> AppResult<Vec<GmailMessageSummary>> {
+    let list = http_client
+        .get("https://gmail.googleapis.com/gmail/v1/users/me/messages")
+        .bearer_auth(access_token)
+        .query(&[
+            ("q", "is:unread in:inbox"),
+            ("maxResults", &max_results.to_string()),
+        ])
+        .send()
+        .await
+        .map_err(|err| AppError::Infrastructure(err.to_string()))?
+        .error_for_status()
+        .map_err(|err| AppError::Infrastructure(err.to_string()))?
+        .json::<GmailMessageListResponse>()
+        .await
+        .map_err(|err| AppError::Infrastructure(err.to_string()))?;
+
+    let mut messages = Vec::new();
+    for message in list.messages.unwrap_or_default() {
+        let detail = http_client
+            .get(format!(
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}",
+                message.id
+            ))
+            .bearer_auth(access_token)
+            .query(&[
+                ("format", "metadata"),
+                ("metadataHeaders", "Subject"),
+                ("metadataHeaders", "From"),
+                ("metadataHeaders", "Date"),
+            ])
+            .send()
+            .await
+            .map_err(|err| AppError::Infrastructure(err.to_string()))?
+            .error_for_status()
+            .map_err(|err| AppError::Infrastructure(err.to_string()))?
+            .json::<GmailMessageDetailResponse>()
+            .await
+            .map_err(|err| AppError::Infrastructure(err.to_string()))?;
+        let subject = detail
+            .header("Subject")
+            .unwrap_or_else(|| "(No subject)".to_owned());
+        let from = detail
+            .header("From")
+            .unwrap_or_else(|| "Unknown sender".to_owned());
+        let received_at = detail.header("Date");
+        let unread = detail
+            .label_ids
+            .as_ref()
+            .map(|labels| labels.iter().any(|label| label == "UNREAD"))
+            .unwrap_or(false);
+
+        messages.push(GmailMessageSummary {
+            id: detail.id,
+            thread_id: detail.thread_id,
+            subject,
+            from,
+            snippet: detail.snippet.unwrap_or_default(),
+            received_at,
+            unread,
+        });
+    }
+
+    Ok(messages)
+}
+
+async fn analyze_gmail_messages(
+    config: &RuntimeConfig,
+    http_client: &Client,
+    label: &str,
+    unread_messages: &[GmailMessageSummary],
+) -> AppResult<TodoAnalysis> {
+    let Some(api_key) = config.openai_api_key.as_deref() else {
+        return Ok(heuristic_todo_summary(label, unread_messages));
+    };
+    let model = config.openai_model.as_deref().unwrap_or("gpt-4.1-mini");
+    let message_json = serde_json::to_string(unread_messages)
+        .map_err(|err| AppError::Infrastructure(err.to_string()))?;
+
+    let response = http_client
+        .post("https://api.openai.com/v1/chat/completions")
+        .bearer_auth(api_key)
+        .json(&json!({
+            "model": model,
+            "response_format": { "type": "json_object" },
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You analyze unread Gmail messages and return JSON only. Required keys: summary:string, tasks:array. Each task must include title, priority, source_message_id."
+                },
+                {
+                    "role": "user",
+                    "content": format!(
+                        "Mailbox label: {}\\nUnread Gmail messages: {}\\nInfer today's actionable todo summary from the unread inbox and return JSON only.",
+                        label, message_json
+                    )
+                }
+            ]
+        }))
+        .send()
+        .await
+        .map_err(|err| AppError::Infrastructure(err.to_string()))?
+        .error_for_status()
+        .map_err(|err| AppError::Infrastructure(err.to_string()))?
+        .json::<OpenAiChatCompletionResponse>()
+        .await
+        .map_err(|err| AppError::Infrastructure(err.to_string()))?;
+
+    let content = response
+        .choices
+        .into_iter()
+        .next()
+        .and_then(|choice| choice.message.content)
+        .ok_or(AppError::Infrastructure(
+            "openai response did not contain message content".to_owned(),
+        ))?;
+
+    serde_json::from_str::<TodoAnalysis>(&content)
+        .map_err(|err| AppError::Infrastructure(err.to_string()))
+}
+
+fn heuristic_todo_summary(label: &str, unread_messages: &[GmailMessageSummary]) -> TodoAnalysis {
+    if unread_messages.is_empty() {
+        return TodoAnalysis {
+            summary: format!(
+                "Gmail sync completed for {}. There are no unread inbox messages that require action right now.",
+                label
+            ),
+            tasks: vec![json!({
+                "title": "No urgent unread email follow-up required",
+                "priority": "low",
+                "source_message_id": serde_json::Value::Null,
+            })],
+        };
+    }
+
+    TodoAnalysis {
+        summary: format!(
+            "Gmail sync completed for {}. {} unread inbox messages were reviewed and the most urgent next step is responding to action-oriented threads first.",
+            label,
+            unread_messages.len()
+        ),
+        tasks: unread_messages
+            .iter()
+            .take(5)
+            .map(|message| {
+                json!({
+                    "title": format!("Review and respond: {}", message.subject),
+                    "priority": infer_priority(message),
+                    "source_message_id": message.id,
+                })
+            })
+            .collect(),
+    }
+}
+
+fn infer_priority(message: &GmailMessageSummary) -> &'static str {
+    let haystack = format!("{} {}", message.subject, message.snippet).to_lowercase();
+    if ["urgent", "asap", "today", "deadline", "approve"]
+        .iter()
+        .any(|needle| haystack.contains(needle))
+    {
+        "high"
+    } else if ["follow up", "meeting", "review", "confirm"]
+        .iter()
+        .any(|needle| haystack.contains(needle))
+    {
+        "medium"
+    } else {
+        "low"
     }
 }
 

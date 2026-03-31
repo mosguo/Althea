@@ -128,7 +128,12 @@ async fn sync_account(
     let service = ConnectorService::new(state.db.clone());
     Ok(Json(
         service
-            .sync_account(account_id, auth_context.user_id)
+            .sync_account(
+                &state.config,
+                &state.http_client,
+                account_id,
+                auth_context.user_id,
+            )
             .await?,
     ))
 }

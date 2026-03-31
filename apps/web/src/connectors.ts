@@ -109,10 +109,41 @@ let demoTaskSnapshot: Snapshot | null = {
   payload: {
     provider: "gmail",
     label: getDemoConnectorStrings("gmail").label,
+    source: "demo_generated",
+    unread_count: 3,
     tasks: [
-      { title: getDemoConnectorStrings("gmail").tasks[0], priority: "high" },
-      { title: getDemoConnectorStrings("gmail").tasks[1], priority: "medium" },
-      { title: getDemoConnectorStrings("gmail").tasks[2], priority: "low" },
+      { title: getDemoConnectorStrings("gmail").tasks[0], priority: "high", source_message_id: "demo-msg-1" },
+      { title: getDemoConnectorStrings("gmail").tasks[1], priority: "medium", source_message_id: "demo-msg-2" },
+      { title: getDemoConnectorStrings("gmail").tasks[2], priority: "low", source_message_id: "demo-msg-3" },
+    ],
+    messages: [
+      {
+        id: "demo-msg-1",
+        thread_id: "demo-thread-1",
+        subject: "Board pack approval needed today",
+        from: "CEO Office <ceo@example.com>",
+        snippet: "Please confirm the board pack edits before noon.",
+        received_at: "2026-03-31T07:40:00.000Z",
+        unread: true,
+      },
+      {
+        id: "demo-msg-2",
+        thread_id: "demo-thread-2",
+        subject: "Finance follow-up on Q2 numbers",
+        from: "Finance Team <finance@example.com>",
+        snippet: "Need your review on the updated assumptions.",
+        received_at: "2026-03-31T06:20:00.000Z",
+        unread: true,
+      },
+      {
+        id: "demo-msg-3",
+        thread_id: "demo-thread-3",
+        subject: "Newsletter digest",
+        from: "Product News <news@example.com>",
+        snippet: "Latest updates from your subscribed tools.",
+        received_at: "2026-03-31T05:50:00.000Z",
+        unread: true,
+      },
     ],
   },
 };
@@ -124,7 +155,15 @@ let demoBriefingSnapshot: Snapshot | null = {
   payload: {
     provider: "gmail",
     label: getDemoConnectorStrings("gmail").label,
+    source: "demo_generated",
     briefing: getDemoConnectorStrings("gmail").briefing,
+    unread_count: 3,
+    today_todos: [
+      { title: getDemoConnectorStrings("gmail").tasks[0], priority: "high", source_message_id: "demo-msg-1" },
+      { title: getDemoConnectorStrings("gmail").tasks[1], priority: "medium", source_message_id: "demo-msg-2" },
+      { title: getDemoConnectorStrings("gmail").tasks[2], priority: "low", source_message_id: "demo-msg-3" },
+    ],
+    messages: demoTaskSnapshot?.payload.messages,
   },
 };
 
@@ -157,6 +196,10 @@ export async function fetchConnectorProviders(): Promise<ConnectorProvider[]> {
 }
 
 export async function fetchConnectorAccounts(): Promise<ConnectorAccount[]> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return demoAccounts;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/connectors`, {
       headers: authHeaders(),
@@ -172,6 +215,10 @@ export async function fetchConnectorAccounts(): Promise<ConnectorAccount[]> {
 }
 
 export async function fetchLatestTaskSnapshot(): Promise<Snapshot | null> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return demoTaskSnapshot;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/connectors/tasks/latest`, {
       headers: authHeaders(),
@@ -187,6 +234,10 @@ export async function fetchLatestTaskSnapshot(): Promise<Snapshot | null> {
 }
 
 export async function fetchLatestBriefingSnapshot(): Promise<Snapshot | null> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return demoBriefingSnapshot;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/connectors/briefing/latest`, {
       headers: authHeaders(),
@@ -202,6 +253,10 @@ export async function fetchLatestBriefingSnapshot(): Promise<Snapshot | null> {
 }
 
 export async function fetchNotifications(): Promise<NotificationMessage[]> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return demoNotifications;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/connectors/notifications`, {
       headers: authHeaders(),
@@ -278,10 +333,32 @@ export async function syncConnectorAccount(connectorAccountId: string): Promise<
         payload: {
           provider: account.provider,
           label: account.label,
+          source: "demo_generated",
+          unread_count: 3,
           tasks: [
-            { title: demoStrings.tasks[0], priority: "high" },
-            { title: demoStrings.tasks[1], priority: "medium" },
-            { title: demoStrings.tasks[2], priority: "low" },
+            { title: demoStrings.tasks[0], priority: "high", source_message_id: "demo-msg-1" },
+            { title: demoStrings.tasks[1], priority: "medium", source_message_id: "demo-msg-2" },
+            { title: demoStrings.tasks[2], priority: "low", source_message_id: "demo-msg-3" },
+          ],
+          messages: [
+            {
+              id: "demo-msg-1",
+              thread_id: "demo-thread-1",
+              subject: demoStrings.tasks[0],
+              from: `${account.label}`,
+              snippet: "Actionable unread email extracted during demo sync.",
+              received_at: now,
+              unread: true,
+            },
+            {
+              id: "demo-msg-2",
+              thread_id: "demo-thread-2",
+              subject: demoStrings.tasks[1],
+              from: `${account.label}`,
+              snippet: "Follow-up item inferred from unread mail.",
+              received_at: now,
+              unread: true,
+            },
           ],
         },
       },
@@ -292,7 +369,14 @@ export async function syncConnectorAccount(connectorAccountId: string): Promise<
         payload: {
           provider: account.provider,
           label: account.label,
+          source: "demo_generated",
           briefing: demoStrings.briefing,
+          unread_count: 3,
+          today_todos: [
+            { title: demoStrings.tasks[0], priority: "high", source_message_id: "demo-msg-1" },
+            { title: demoStrings.tasks[1], priority: "medium", source_message_id: "demo-msg-2" },
+            { title: demoStrings.tasks[2], priority: "low", source_message_id: "demo-msg-3" },
+          ],
         },
       },
       notification: {

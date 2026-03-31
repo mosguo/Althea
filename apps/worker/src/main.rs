@@ -28,7 +28,7 @@ async fn main() {
         .await
         .expect("failed to run database migrations");
 
-    let service = JobService::new(db.clone());
+    let service = JobService::new(db.clone()).with_runtime(config.clone(), reqwest::Client::new());
     let poll_interval = Duration::from_millis(config.queue_poll_interval_ms);
 
     info!(

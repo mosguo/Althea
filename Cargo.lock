@@ -85,6 +85,7 @@ version = "0.1.0"
 dependencies = [
  "althea-core",
  "althea-services",
+ "reqwest",
  "sqlx",
  "tokio",
  "tracing",

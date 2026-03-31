@@ -1,0 +1,207 @@
+Althea 本機模擬 Zeabur 啟動程序
+=============================
+
+目的
+----
+本文件用於在本機盡量模擬 Zeabur 的服務拆分方式啟動 Althea。
+
+模擬原則:
+- postgres 視為獨立 service
+- worker 視為獨立 service
+- api 視為獨立 service
+- web 視為獨立 service
+- 各服務彼此透過網址或資料庫連線互通
+
+
+一、服務對應
+------------
+
+Zeabur service 對應本機執行方式:
+
+1. postgres
+   - 使用 docker compose 啟動
+
+2. api
+   - 使用 cargo run 啟動 apps/api
+
+3. worker
+   - 使用 cargo run 啟動 apps/worker
+
+4. web
+   - 使用 npm run dev 啟動 apps/web
+
+
+二、啟動前確認
+--------------
+
+請確認已安裝:
+- Docker Desktop
+- Rust / Cargo
+- Node.js / npm
+
+請確認目前工作目錄:
+- C:\Users\mos\Documents\GitHub\Althea
+
+
+三、環境變數建議值
+------------------
+
+請確認根目錄 .env 至少包含以下內容:
+
+APP_NAME=Althea
+APP_ENV=development
+HOST=0.0.0.0
+PORT=3000
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/althea
+MAX_DB_CONNECTIONS=5
+DEMO_MODE=false
+FRONTEND_URL=http://127.0.0.1:4174
+VITE_API_BASE_URL=http://127.0.0.1:3000/api
+VITE_DEMO_AUTH=true
+SESSION_COOKIE_NAME=althea_session
+SESSION_SECRET=change-me-in-production
+SESSION_TTL_HOURS=720
+WORKER_CONCURRENCY=2
+QUEUE_RATE_LIMIT_PER_MINUTE=30
+QUEUE_POLL_INTERVAL_MS=5000
+
+注意:
+- DATABASE_URL 的 port 必須與實際 PostgreSQL 對外 port 一致
+- web 端使用 VITE_API_BASE_URL 指向 api service
+- FRONTEND_URL 請不要加 /web
+
+
+四、啟動順序
+------------
+
+建議依下列順序啟動:
+
+1. postgres
+2. api
+3. worker
+4. web
+
+
+五、視窗 1：啟動 postgres
+------------------------
+
+在 PowerShell 輸入:
+
+cd C:\Users\mos\Documents\GitHub\Althea
+docker compose up -d
+
+確認狀態:
+
+docker compose ps
+
+確認 althea 資料庫存在:
+
+docker compose exec postgres psql -U postgres -l
+
+
+六、視窗 2：啟動 api
+-------------------
+
+在另一個 PowerShell 視窗輸入:
+
+cd C:\Users\mos\Documents\GitHub\Althea
+cargo run --manifest-path apps/api/Cargo.toml
+
+成功後應可開啟:
+
+1. http://127.0.0.1:3000/
+2. http://127.0.0.1:3000/api/health
+3. http://127.0.0.1:3000/api/ready
+
+
+七、視窗 3：啟動 worker
+----------------------
+
+在第三個 PowerShell 視窗輸入:
+
+cd C:\Users\mos\Documents\GitHub\Althea
+cargo run --manifest-path apps/worker/Cargo.toml
+
+用途:
+- 模擬 Zeabur 的 worker service
+- 負責 background jobs / queue / schedules
+
+
+八、視窗 4：啟動 web
+-------------------
+
+在第四個 PowerShell 視窗輸入:
+
+cd C:\Users\mos\Documents\GitHub\Althea\apps\web
+npm install
+npm run dev -- --host 0.0.0.0 --port 4174
+
+前端請使用以下網址:
+
+http://127.0.0.1:4174/
+
+注意:
+- 不要使用 http://127.0.0.1:4174/web
+- 不要使用 /web 當 route
+
+
+九、驗證流程
+------------
+
+請依序確認:
+
+1. PostgreSQL 已啟動
+2. api 可開啟首頁
+3. /api/health 回應正常
+4. worker 無持續報錯
+5. web 首頁可開啟
+6. web 可正常呼叫 api
+7. Conversation / Connectors / Admin 頁面可載入
+
+
+十、建議測試指令
+----------------
+
+在專案根目錄可先跑:
+
+cargo test --workspace
+
+用途:
+- 驗證 Rust workspace 可正常編譯與測試
+
+
+十一、完整建議操作順序
+----------------------
+
+視窗 1:
+cd C:\Users\mos\Documents\GitHub\Althea
+docker compose up -d
+
+視窗 2:
+cd C:\Users\mos\Documents\GitHub\Althea
+cargo test --workspace
+cargo run --manifest-path apps/api/Cargo.toml
+
+視窗 3:
+cd C:\Users\mos\Documents\GitHub\Althea
+cargo run --manifest-path apps/worker/Cargo.toml
+
+視窗 4:
+cd C:\Users\mos\Documents\GitHub\Althea\apps\web
+npm install
+npm run dev -- --host 0.0.0.0 --port 4174
+
+
+十二、若要更接近 Zeabur
+----------------------
+
+目前本機啟動雖採服務拆分方式，但 api / worker / web 仍然是直接用 cargo / npm 執行。
+
+如果要更接近 Zeabur 實際部署方式，下一步應改為使用:
+
+- Dockerfile.api
+- Dockerfile.worker
+- Dockerfile.web
+
+進行 docker build 與 docker run，
+這會更接近 Zeabur 的實際容器行為。

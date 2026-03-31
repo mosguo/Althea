@@ -1,0 +1,161 @@
+Zeabur 部署步驟
+===============
+
+專案名稱
+--------
+Althea
+
+
+一、部署前準備
+--------------
+
+1. 確認程式碼已 push 到 GitHub
+2. 確認 repository 可被 Zeabur 存取
+3. 確認已準備好以下檔案:
+   - Dockerfile.api
+   - Dockerfile.worker
+   - Dockerfile.web
+4. 確認 OAuth callback 網址之後可以改成正式 Zeabur 網域
+
+
+二、建立 Zeabur Project
+----------------------
+
+1. 登入 Zeabur
+2. 建立新的 Project
+3. 進入該 Project 後開始新增 services
+
+
+三、建立資料服務
+----------------
+
+1. 新增 PostgreSQL service
+2. 新增 Redis service
+
+完成後記下:
+- PostgreSQL 的 DATABASE_URL
+- Redis 的連線資訊
+
+
+四、部署 api service
+-------------------
+
+1. 在 Project 中點選新增 Service
+2. 選 GitHub repository
+3. 選擇 mosguo/Althea
+4. 部署方式選 Dockerfile
+5. 指定 Dockerfile.api
+6. 設定環境變數:
+   - DATABASE_URL
+   - FRONTEND_URL
+   - SESSION_SECRET
+   - SESSION_COOKIE_NAME
+   - SESSION_TTL_HOURS
+   - DEMO_MODE
+   - MAX_DB_CONNECTIONS
+   - GOOGLE_CLIENT_ID
+   - GOOGLE_CLIENT_SECRET
+   - GOOGLE_REDIRECT_URI
+   - GOOGLE_CONNECTOR_REDIRECT_URI
+   - MICROSOFT_CLIENT_ID
+   - MICROSOFT_CLIENT_SECRET
+   - MICROSOFT_REDIRECT_URI
+
+7. 完成部署
+
+
+五、部署 worker service
+----------------------
+
+1. 在同一個 Project 中新增第二個 Service
+2. 選同一個 GitHub repository
+3. 部署方式選 Dockerfile
+4. 指定 Dockerfile.worker
+5. 設定環境變數:
+   - DATABASE_URL
+   - WORKER_CONCURRENCY
+   - QUEUE_POLL_INTERVAL_MS
+   - QUEUE_RATE_LIMIT_PER_MINUTE
+
+6. 完成部署
+
+
+六、部署 web service
+-------------------
+
+1. 在同一個 Project 中新增第三個 Service
+2. 選同一個 GitHub repository
+3. 部署方式選 Dockerfile
+4. 指定 Dockerfile.web
+5. 設定環境變數:
+   - VITE_API_BASE_URL
+   - VITE_DEMO_AUTH
+
+6. 完成部署
+
+
+七、設定正式網址
+----------------
+
+部署完成後，Zeabur 會提供公開網址。
+
+請整理出:
+- web service 公開網址
+- api service 公開網址
+
+並更新:
+
+1. api service 的 FRONTEND_URL
+2. web service 的 VITE_API_BASE_URL
+3. Google OAuth console 中的 callback URL
+4. Microsoft OAuth app 中的 callback URL
+
+
+八、OAuth callback 建議格式
+--------------------------
+
+Google 登入:
+- https://你的-api-service.zeabur.app/api/auth/oauth/callback/google
+
+Gmail connector:
+- https://你的-api-service.zeabur.app/api/connectors/callback/gmail
+
+Outlook connector:
+- https://你的-api-service.zeabur.app/api/connectors/callback/outlook
+
+
+九、部署後驗證
+--------------
+
+1. 開啟 web service 首頁
+2. 測試 api service:
+   - /api/health
+   - /api/ready
+3. 確認前端能讀到 API
+4. 確認 worker service 已啟動且無持續錯誤
+5. 測試 assistant / conversation 頁面
+6. 測試 connectors / notifications / admin 頁面
+7. 若使用正式 OAuth，驗證 Google / Microsoft callback
+
+
+十、注意事項
+------------
+
+1. docker-compose.yml 只供本機使用，不能直接拿來 Zeabur 部署
+2. api / worker / web 建議分成三個獨立 services
+3. api 與 worker 必須共用同一個 DATABASE_URL
+4. web 必須指向 api service 的正式公開網址
+5. Zeabur 會提供 PORT，服務必須監聽 0.0.0.0:PORT
+
+
+十一、推薦部署順序
+------------------
+
+1. PostgreSQL
+2. Redis
+3. api
+4. worker
+5. web
+6. 設定 OAuth callback
+7. 重新部署 api / web
+8. 完成驗證

@@ -1,0 +1,236 @@
+Zeabur 環境變數對照表
+======================
+
+專案名稱
+--------
+Althea
+
+
+一、服務拆分
+------------
+
+建議在 Zeabur 建立以下 services:
+
+1. web
+2. api
+3. worker
+4. postgres
+5. redis
+
+
+二、web service 環境變數
+----------------------
+
+1. VITE_API_BASE_URL
+   用途:
+   - 前端呼叫 API 的基礎網址
+
+   範例:
+   - https://api-service-name.zeabur.app/api
+
+   必填:
+   - 是
+
+
+2. VITE_DEMO_AUTH
+   用途:
+   - 前端是否允許 demo auth fallback
+
+   建議值:
+   - true
+
+   必填:
+   - 否
+
+
+三、api service 環境變數
+----------------------
+
+1. PORT
+   用途:
+   - Zeabur 提供的埠號
+
+   備註:
+   - 通常由 Zeabur 自動注入
+   - 不一定要手動設定
+
+
+2. DATABASE_URL
+   用途:
+   - PostgreSQL 連線字串
+
+   範例:
+   - postgres://user:password@host:5432/dbname
+
+   來源:
+   - Zeabur PostgreSQL service
+
+   必填:
+   - 是
+
+
+3. MAX_DB_CONNECTIONS
+   用途:
+   - API 使用的最大資料庫連線數
+
+   建議值:
+   - 5
+
+
+4. DEMO_MODE
+   用途:
+   - 後端是否允許 demo fallback
+
+   建議值:
+   - false 或 true
+
+
+5. FRONTEND_URL
+   用途:
+   - OAuth 與前端跳轉目標
+
+   範例:
+   - https://web-service-name.zeabur.app
+
+   必填:
+   - 是
+
+
+6. SESSION_COOKIE_NAME
+   用途:
+   - Session cookie 名稱
+
+   建議值:
+   - althea_session
+
+
+7. SESSION_SECRET
+   用途:
+   - Session token / cookie 簽章密鑰
+
+   必填:
+   - 是
+
+
+8. SESSION_TTL_HOURS
+   用途:
+   - Session 有效時數
+
+   建議值:
+   - 720
+
+
+9. GOOGLE_CLIENT_ID
+10. GOOGLE_CLIENT_SECRET
+11. GOOGLE_REDIRECT_URI
+    用途:
+    - Google 登入用 OAuth 設定
+
+    redirect URI 範例:
+    - https://api-service-name.zeabur.app/api/auth/oauth/callback/google
+
+
+12. GOOGLE_CONNECTOR_REDIRECT_URI
+    用途:
+    - Gmail connector OAuth callback
+
+    範例:
+    - https://api-service-name.zeabur.app/api/connectors/callback/gmail
+
+
+13. MICROSOFT_CLIENT_ID
+14. MICROSOFT_CLIENT_SECRET
+15. MICROSOFT_REDIRECT_URI
+    用途:
+    - Outlook connector OAuth callback
+
+    範例:
+    - https://api-service-name.zeabur.app/api/connectors/callback/outlook
+
+
+四、worker service 環境變數
+--------------------------
+
+1. DATABASE_URL
+   用途:
+   - 與 api service 共用同一個 PostgreSQL
+
+   必填:
+   - 是
+
+
+2. WORKER_CONCURRENCY
+   用途:
+   - worker 同時處理工作數
+
+   建議值:
+   - 2
+
+
+3. QUEUE_POLL_INTERVAL_MS
+   用途:
+   - worker 輪詢 queue 的間隔
+
+   建議值:
+   - 5000
+
+
+4. QUEUE_RATE_LIMIT_PER_MINUTE
+   用途:
+   - 每分鐘處理上限
+
+   建議值:
+   - 30
+
+
+五、postgres service
+-------------------
+
+Zeabur PostgreSQL 建立後，提供:
+- host
+- port
+- username
+- password
+- database
+- DATABASE_URL
+
+api 與 worker 都使用同一組 DATABASE_URL。
+
+
+六、redis service
+----------------
+
+若後續 queue / cache 改為明確依賴 Redis，可加入:
+- REDIS_URL
+
+目前 Althea 架構圖保留 Redis service，供未來擴充。
+
+
+七、建議正式值
+--------------
+
+web:
+- VITE_API_BASE_URL = https://你的-api-service.zeabur.app/api
+- VITE_DEMO_AUTH = true
+
+api:
+- DATABASE_URL = 使用 Zeabur PostgreSQL 提供值
+- MAX_DB_CONNECTIONS = 5
+- DEMO_MODE = false
+- FRONTEND_URL = https://你的-web-service.zeabur.app
+- SESSION_COOKIE_NAME = althea_session
+- SESSION_SECRET = 請使用長隨機字串
+- SESSION_TTL_HOURS = 720
+- GOOGLE_CLIENT_ID = 你的 Google OAuth client id
+- GOOGLE_CLIENT_SECRET = 你的 Google OAuth client secret
+- GOOGLE_REDIRECT_URI = https://你的-api-service.zeabur.app/api/auth/oauth/callback/google
+- GOOGLE_CONNECTOR_REDIRECT_URI = https://你的-api-service.zeabur.app/api/connectors/callback/gmail
+- MICROSOFT_CLIENT_ID = 你的 Microsoft client id
+- MICROSOFT_CLIENT_SECRET = 你的 Microsoft client secret
+- MICROSOFT_REDIRECT_URI = https://你的-api-service.zeabur.app/api/connectors/callback/outlook
+
+worker:
+- DATABASE_URL = 使用 Zeabur PostgreSQL 提供值
+- WORKER_CONCURRENCY = 2
+- QUEUE_POLL_INTERVAL_MS = 5000
+- QUEUE_RATE_LIMIT_PER_MINUTE = 30

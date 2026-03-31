@@ -99,6 +99,21 @@ export function useConversation(input: {
       });
       await refresh(state.selectedConversationId);
     },
+    async createFromTodo(input: {
+      title: string;
+      content: string;
+      assistantInstanceId?: string | null;
+    }) {
+      const detail = await createConversation({
+        title: input.title,
+        assistantInstanceId: input.assistantInstanceId,
+      });
+      await sendConversationMessage({
+        conversationId: detail.conversation.id,
+        content: input.content,
+      });
+      await refresh(detail.conversation.id);
+    },
     refresh,
   };
 }

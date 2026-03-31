@@ -177,6 +177,10 @@ export async function fetchAssistantDefinitionDetail(
 }
 
 export async function fetchAssistantInstances(): Promise<AssistantInstance[]> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return demoInstances;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/assistant-instances`, {
       headers: authHeaders(),
@@ -196,6 +200,10 @@ export async function createAssistantInstance(input: {
   assistantVersionId: string;
   displayName: string;
 }) {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    throw new Error("assistant creation requires a live session");
+  }
+
   const response = await fetch(`${API_BASE}/assistant-instances`, {
     method: "POST",
     headers: {
@@ -218,6 +226,17 @@ export async function createAssistantInstance(input: {
 }
 
 export async function suspendAssistantInstance(assistantInstanceId: string) {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    const instance = demoInstances.find((item) => item.id === assistantInstanceId);
+    if (!instance) {
+      throw new Error("assistant instance not found");
+    }
+    return {
+      ...instance,
+      status: "suspended",
+    } satisfies AssistantInstance;
+  }
+
   const response = await fetch(
     `${API_BASE}/assistant-instances/${assistantInstanceId}/suspend`,
     {

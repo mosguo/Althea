@@ -1,0 +1,195 @@
+Althea 部署架構圖
+==================
+
+部署平台
+--------
+Zeabur
+
+
+一、整體架構
+------------
+
+                +----------------------+
+                |      Browser         |
+                |  End User / Admin    |
+                +----------+-----------+
+                           |
+                           v
+                +----------------------+
+                |     web service      |
+                |   React + Vite UI    |
+                |   apps/web           |
+                +----------+-----------+
+                           |
+                           | VITE_API_BASE_URL
+                           v
+                +----------------------+
+                |      api service     |
+                | Rust + Axum API      |
+                | apps/api             |
+                +----+------------+----+
+                     |            |
+                     |            |
+                     v            v
+           +----------------+   +----------------+
+           | PostgreSQL     |   | Redis          |
+           | Primary DB     |   | Queue / Cache  |
+           +----------------+   +----------------+
+                     ^
+                     |
+                     |
+                +----+-----------------+
+                |    worker service    |
+                | Rust background job  |
+                | apps/worker          |
+                +----------------------+
+
+
+二、Zeabur 建議服務拆分
+----------------------
+
+1. web service
+   用途:
+   - 提供前端頁面
+   - 連接 api service
+
+   對應程式:
+   - apps/web
+
+   建議 Dockerfile:
+   - Dockerfile.web
+
+
+2. api service
+   用途:
+   - 提供 REST API
+   - 處理 OAuth
+   - 處理 assistants / conversations / connectors / governance / queue API
+
+   對應程式:
+   - apps/api
+
+   建議 Dockerfile:
+   - Dockerfile.api
+
+
+3. worker service
+   用途:
+   - 處理背景工作
+   - 處理 connector sync job
+   - 處理 queue / schedules / retry
+
+   對應程式:
+   - apps/worker
+
+   建議 Dockerfile:
+   - Dockerfile.worker
+
+
+4. PostgreSQL service
+   用途:
+   - 主資料庫
+   - 儲存 users / sessions / assistants / conversations / connectors / jobs / audit logs
+
+
+5. Redis service
+   用途:
+   - Queue / cache / future background coordination
+
+
+三、資料流
+----------
+
+1. 使用者開啟 web service
+2. web service 呼叫 api service
+3. api service 存取 PostgreSQL
+4. api service 視需要 enqueue job 到背景流程
+5. worker service 讀取 queue / 排程並執行工作
+6. worker service 更新 PostgreSQL
+7. web service 再次從 api service 讀取最新結果
+
+
+四、外部整合
+------------
+
+1. Google OAuth
+   - 登入用
+   - Gmail connector 用
+
+2. Microsoft OAuth / Graph
+   - Outlook connector 用
+
+
+五、Zeabur 環境變數規劃
+----------------------
+
+web service:
+- VITE_API_BASE_URL
+- VITE_DEMO_AUTH
+
+api service:
+- PORT
+- DATABASE_URL
+- SESSION_SECRET
+- SESSION_COOKIE_NAME
+- SESSION_TTL_HOURS
+- FRONTEND_URL
+- DEMO_MODE
+- GOOGLE_CLIENT_ID
+- GOOGLE_CLIENT_SECRET
+- GOOGLE_REDIRECT_URI
+- GOOGLE_CONNECTOR_REDIRECT_URI
+- MICROSOFT_CLIENT_ID
+- MICROSOFT_CLIENT_SECRET
+- MICROSOFT_REDIRECT_URI
+- MAX_DB_CONNECTIONS
+
+worker service:
+- DATABASE_URL
+- WORKER_CONCURRENCY
+- QUEUE_POLL_INTERVAL_MS
+- QUEUE_RATE_LIMIT_PER_MINUTE
+
+
+六、部署順序
+------------
+
+1. 建立 PostgreSQL service
+2. 建立 Redis service
+3. 部署 api service
+4. 部署 worker service
+5. 部署 web service
+6. 設定 OAuth redirect URI 指向正式 Zeabur 網址
+7. 驗證 web -> api -> database -> worker 流程
+
+
+七、目前專案注意事項
+-------------------
+
+1. docker-compose.yml 僅供本機使用
+   - 不能直接拿到 Zeabur 當部署方式
+
+2. Zeabur 應以 Dockerfile 為主
+   - 根目錄單一 Dockerfile 只適合部署單一 service
+   - 若要完整部署 Althea，建議拆成:
+     - Dockerfile.api
+     - Dockerfile.worker
+     - Dockerfile.web
+
+3. API 與 worker 需共用同一個 DATABASE_URL
+
+4. web service 需指向 api service 的公開網址
+
+
+八、最終建議
+------------
+
+正式上 Zeabur 時，建議採用以下結構:
+
+- web
+- api
+- worker
+- postgres
+- redis
+
+這是最符合 Althea 目前多應用架構的部署方式。

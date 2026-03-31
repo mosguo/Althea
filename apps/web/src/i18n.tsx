@@ -20,7 +20,7 @@ const resources = {
   "zh-CN": zhCN,
 } as const;
 
-type Messages = typeof resources.en;
+type Messages = Record<string, unknown>;
 
 type I18nContextValue = {
   locale: Locale;
@@ -80,7 +80,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [locale]);
 
   const value = useMemo<I18nContextValue>(() => {
-    const messages = resources[locale];
+    const messages = resources[locale] as Messages;
 
     return {
       locale,

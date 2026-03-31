@@ -1,0 +1,35 @@
+FROM rust:1.87-bookworm AS builder
+
+WORKDIR /app
+
+COPY Cargo.toml Cargo.lock ./
+COPY apps/api/Cargo.toml ./apps/api/Cargo.toml
+COPY apps/worker/Cargo.toml ./apps/worker/Cargo.toml
+COPY crates/core/Cargo.toml ./crates/core/Cargo.toml
+COPY crates/db/Cargo.toml ./crates/db/Cargo.toml
+COPY crates/services/Cargo.toml ./crates/services/Cargo.toml
+COPY apps/api/src ./apps/api/src
+COPY crates/core/src ./crates/core/src
+COPY crates/db/src ./crates/db/src
+COPY crates/services/src ./crates/services/src
+COPY database/migrations ./database/migrations
+COPY apps/api/public ./apps/api/public
+
+RUN cargo build --release --manifest-path apps/api/Cargo.toml
+
+FROM debian:bookworm-slim
+
+RUN useradd --create-home --shell /usr/sbin/nologin appuser
+
+WORKDIR /app
+
+COPY --from=builder /app/target/release/althea /app/althea
+COPY --from=builder /app/database/migrations /app/database/migrations
+COPY --from=builder /app/apps/api/public /app/public
+
+ENV PORT=8080
+EXPOSE 8080
+
+USER appuser
+
+CMD ["./althea"]

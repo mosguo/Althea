@@ -80,7 +80,8 @@ async fn process_next_job(
     State(state): State<AppState>,
     body: Option<Json<ProcessNextBody>>,
 ) -> Result<impl IntoResponse, QueueRouteError> {
-    let service = JobService::new(state.db.clone());
+    let service = JobService::new(state.db.clone())
+        .with_runtime(state.config.clone(), state.http_client.clone());
     let queue_name = body
         .as_ref()
         .and_then(|payload| payload.queue_name.as_deref())

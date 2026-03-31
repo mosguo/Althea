@@ -158,6 +158,11 @@ function refreshDemoConversation(conversationId: string, detail: ConversationDet
 }
 
 export async function fetchConversations(): Promise<Conversation[]> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    demoConversations = demoSeed().conversations;
+    return demoConversations;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/conversations`, {
       headers: authHeaders(),
@@ -179,6 +184,11 @@ export async function fetchConversations(): Promise<Conversation[]> {
 export async function fetchConversationDetail(
   conversationId: string,
 ): Promise<ConversationDetail | null> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    demoDetails = demoSeed().details;
+    return demoDetails[conversationId] ?? null;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/conversations/${conversationId}`, {
       headers: authHeaders(),
@@ -198,6 +208,28 @@ export async function createConversation(input: {
   title: string;
   assistantInstanceId?: string | null;
 }): Promise<ConversationDetail> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    const createdAt = nowIso();
+    const conversation: Conversation = {
+      id: `conversation-demo-${demoConversations.length + 1}`,
+      user_id: "demo-user",
+      organization_id: "demo-org",
+      assistant_instance_id: input.assistantInstanceId ?? null,
+      title: input.title,
+      status: "active",
+      created_at: createdAt,
+      updated_at: createdAt,
+    };
+    const detail: ConversationDetail = {
+      conversation,
+      events: [],
+      summary: null,
+    };
+    demoConversations = [conversation, ...demoConversations];
+    demoDetails[conversation.id] = detail;
+    return detail;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/conversations`, {
       method: "POST",
@@ -246,6 +278,54 @@ export async function sendConversationMessage(input: {
   conversationId: string;
   content: string;
 }): Promise<ConversationDetail> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    const detail = demoDetails[input.conversationId];
+    if (!detail) {
+      throw new Error("conversation not found");
+    }
+
+    const userMessage = input.content.trim();
+    const nextSequence = detail.events.length + 1;
+    const timestamp = nowIso();
+    const userEvent: ConversationEvent = {
+      id: `event-demo-${input.conversationId}-${nextSequence}`,
+      conversation_id: input.conversationId,
+      actor_type: "user",
+      actor_id: "demo-user",
+      event_type: "user_message",
+      sequence_no: nextSequence,
+      content: { text: userMessage, format: "plain_text" },
+      created_at: timestamp,
+    };
+    const assistantEvent: ConversationEvent = {
+      id: `event-demo-${input.conversationId}-${nextSequence + 1}`,
+      conversation_id: input.conversationId,
+      actor_type: "assistant",
+      actor_id: detail.conversation.assistant_instance_id,
+      event_type: "assistant_message",
+      sequence_no: nextSequence + 1,
+      content: { text: buildDemoAssistantReply(userMessage), format: "plain_text" },
+      created_at: timestamp,
+    };
+    const content = getDemoConversationContent();
+    const summary: ConversationSummary = {
+      id: detail.summary?.id ?? `summary-demo-${input.conversationId}`,
+      conversation_id: input.conversationId,
+      summary: content.summaryAfter(detail.conversation.title, detail.events.length + 2, userMessage),
+      summary_version: (detail.summary?.summary_version ?? 0) + 1,
+      generated_at: timestamp,
+      updated_at: timestamp,
+    };
+
+    const updatedDetail: ConversationDetail = {
+      conversation: { ...detail.conversation, updated_at: timestamp },
+      events: [...detail.events, userEvent, assistantEvent],
+      summary,
+    };
+    refreshDemoConversation(input.conversationId, updatedDetail);
+    return updatedDetail;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/conversations/${input.conversationId}/messages`, {
       method: "POST",
@@ -352,6 +432,11 @@ export async function sendConversationMessage(input: {
 }
 
 export async function fetchMemories(): Promise<Memory[]> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    demoMemories = demoSeed().memories;
+    return demoMemories;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/memories`, {
       headers: authHeaders(),

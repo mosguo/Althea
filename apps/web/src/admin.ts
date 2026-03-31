@@ -220,6 +220,10 @@ function buildDemoApprovals(): ApprovalRecord[] {
 }
 
 export async function fetchAdminSummary(): Promise<AdminSummary> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return buildDemoSummary();
+  }
+
   try {
     const response = await fetch(`${API_BASE}/governance/admin-summary`, {
       headers: authHeaders(),
@@ -235,6 +239,10 @@ export async function fetchAdminSummary(): Promise<AdminSummary> {
 }
 
 export async function fetchAuditLogs(): Promise<AuditLog[]> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return buildDemoSummary().recent_audit_logs;
+  }
+
   try {
     const response = await fetch(`${API_BASE}/governance/audit-logs`, {
       headers: authHeaders(),
@@ -250,6 +258,10 @@ export async function fetchAuditLogs(): Promise<AuditLog[]> {
 }
 
 export async function fetchApprovals(): Promise<ApprovalRecord[]> {
+  if (!getStoredSessionToken() && DEMO_MODE) {
+    return buildDemoApprovals();
+  }
+
   try {
     const response = await fetch(`${API_BASE}/governance/approvals`, {
       headers: authHeaders(),

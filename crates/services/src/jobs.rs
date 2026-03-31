@@ -7,6 +7,7 @@ use althea_core::{
 use althea_db::repositories::jobs::JobRelations;
 use althea_db::repositories::jobs::JobRepository;
 use chrono::{Duration, Utc};
+use reqwest::Client;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -17,6 +18,8 @@ use crate::connectors::ConnectorService;
 pub struct JobService {
     repo: JobRepository,
     connector_service: ConnectorService,
+    runtime_config: Option<RuntimeConfig>,
+    http_client: Option<Client>,
 }
 
 impl JobService {
@@ -24,7 +27,15 @@ impl JobService {
         Self {
             repo: JobRepository::new(pool.clone()),
             connector_service: ConnectorService::new(pool),
+            runtime_config: None,
+            http_client: None,
         }
+    }
+
+    pub fn with_runtime(mut self, config: RuntimeConfig, http_client: Client) -> Self {
+        self.runtime_config = Some(config);
+        self.http_client = Some(http_client);
+        self
     }
 
     pub async fn enqueue(&self, input: EnqueueJobInput) -> AppResult<Job> {
@@ -284,7 +295,16 @@ impl JobService {
                     .ok_or_else(|| "connector_sync job requires user_id".to_owned())?;
 
                 self.connector_service
-                    .sync_account(connector_account_id, user_id)
+                    .sync_account(
+                        self.runtime_config.as_ref().ok_or_else(|| {
+                            "connector_sync job requires runtime config".to_owned()
+                        })?,
+                        self.http_client.as_ref().ok_or_else(|| {
+                            "connector_sync job requires http client".to_owned()
+                        })?,
+                        connector_account_id,
+                        user_id,
+                    )
                     .await
                     .map(|_| ())
                     .map_err(|err| err.to_string())
