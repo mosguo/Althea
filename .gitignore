@@ -1,0 +1,48 @@
+# Build outputs
+/target/
+**/target/
+apps/web/dist/
+apps/web/.vite/
+coverage/
+
+# Dependency directories
+apps/web/node_modules/
+
+# Debug symbols and temporary binaries
+**/*.pdb
+**/*.ilk
+**/*.dSYM/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Environment and local-only config
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Cargo local cache/config
+.cargo/
+
+# Logs and runtime temp files
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Database runtime files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+postgres-data/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

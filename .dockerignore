@@ -1,0 +1,4 @@
+apps/api/target
+/.git
+/.gitignore
+apps/web/node_modules
